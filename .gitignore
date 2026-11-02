@@ -1,0 +1,33 @@
+# ---- Java / Maven ----
+backend/target/
+*.class
+*.jar
+!.mvn/wrapper/maven-wrapper.jar
+.mvn/wrapper/maven-wrapper.properties
+
+# ---- IDE ----
+.idea/
+*.iml
+.vscode/
+*.ipr
+*.iws
+
+# ---- Node / Vue ----
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+*.local
+
+# ---- Runtime ----
+backend/uploads/
+backend/logs/
+*.log
+
+# ---- OS ----
+.DS_Store
+Thumbs.db
+
+# ---- Env ----
+.env
+.env.*
+!.env.example
