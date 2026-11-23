@@ -190,8 +190,12 @@ CREATE TABLE IF NOT EXISTS payment (
     channel    VARCHAR(20)   NOT NULL DEFAULT 'MOCK',
     status     VARCHAR(20)   NOT NULL COMMENT 'SUCCESS/FAILED',
     pay_time   DATETIME      DEFAULT NULL,
+    -- 仅对成功流水做唯一约束：同一订单最多一条 SUCCESS（防重复支付），失败流水可多条
+    success_flag VARCHAR(20) GENERATED ALWAYS AS
+        (CASE WHEN status = 'SUCCESS' THEN 'SUCCESS' ELSE NULL END) STORED,
     created_at DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
+    UNIQUE KEY uk_order_success (order_no, success_flag),
     KEY idx_order_id (order_id),
     KEY idx_user_id (user_id)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '支付流水';

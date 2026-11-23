@@ -19,6 +19,7 @@ import com.mall.entity.Product;
 import com.mall.entity.ProductSku;
 import com.mall.entity.Store;
 import com.mall.entity.User;
+import com.mall.event.OrderPaidEvent;
 import com.mall.mapper.CartItemMapper;
 import com.mall.mapper.OrderItemMapper;
 import com.mall.mapper.OrderMapper;
@@ -34,6 +35,7 @@ import com.mall.vo.OrderItemVO;
 import com.mall.vo.OrderVO;
 import com.mall.vo.PayResultVO;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -60,6 +62,7 @@ public class OrderServiceImpl implements OrderService {
     private final ProductSkuMapper skuMapper;
     private final StoreMapper storeMapper;
     private final UserMapper userMapper;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Override
     @Transactional
@@ -160,36 +163,34 @@ public class OrderServiceImpl implements OrderService {
     @Transactional
     public PayResultVO pay(Long userId, Long orderId, boolean mockSuccess) {
         Order order = requireOwnedOrder(userId, orderId);
-        if (!OrderStatus.PENDING_PAYMENT.equals(order.getStatus())) {
-            throw new BusinessException(ResultCode.ORDER_STATUS_ILLEGAL);
-        }
-
-        Payment payment = new Payment();
-        payment.setOrderId(order.getId());
-        payment.setOrderNo(order.getOrderNo());
-        payment.setUserId(userId);
-        payment.setAmount(order.getTotalAmount());
-        payment.setChannel("MOCK");
-        payment.setStatus(mockSuccess ? PaymentStatus.SUCCESS : PaymentStatus.FAILED);
-        payment.setPayTime(mockSuccess ? LocalDateTime.now() : null);
-        paymentMapper.insert(payment);
+        OrderStatusMachine.ensure(order.getStatus(), OrderStatus.PENDING_SHIPMENT);
 
         if (!mockSuccess) {
+            // 模拟失败：仅记录失败流水，订单保持待支付，可再次发起支付
+            paymentMapper.insert(buildPayment(order, PaymentStatus.FAILED, null));
             return new PayResultVO(false, "模拟支付失败，订单仍为待支付", buildDetail(order));
         }
 
-        OrderStatusMachine.ensure(order.getStatus(), OrderStatus.PENDING_SHIPMENT);
-        order.setStatus(OrderStatus.PENDING_SHIPMENT);
-        order.setPayTime(LocalDateTime.now());
-        orderMapper.updateById(order);
-
-        // 累计销量
-        List<OrderItem> items = listOrderItems(order.getId());
-        for (OrderItem item : items) {
-            productMapper.update(null, new LambdaUpdateWrapper<Product>()
-                    .setSql("sales = sales + " + item.getQuantity())
-                    .eq(Product::getId, item.getProductId()));
+        // 成功：先条件更新订单状态（乐观锁），只有抢到「待支付 → 待发货」的请求才落成功流水，
+        // 并发下其余请求 updated == 0，避免重复支付流水
+        LocalDateTime payTime = LocalDateTime.now();
+        int updated = orderMapper.update(null, new LambdaUpdateWrapper<Order>()
+                .set(Order::getStatus, OrderStatus.PENDING_SHIPMENT)
+                .set(Order::getPayTime, payTime)
+                .eq(Order::getId, order.getId())
+                .eq(Order::getUserId, userId)
+                .eq(Order::getStatus, OrderStatus.PENDING_PAYMENT));
+        if (updated == 0) {
+            throw new BusinessException(ResultCode.ORDER_STATUS_ILLEGAL);
         }
+        order.setStatus(OrderStatus.PENDING_SHIPMENT);
+        order.setPayTime(payTime);
+
+        paymentMapper.insert(buildPayment(order, PaymentStatus.SUCCESS, payTime));
+
+        // 发布支付成功事件：事务提交后由异步监听器累计销量，不阻塞支付主链路
+        eventPublisher.publishEvent(new OrderPaidEvent(order.getId()));
+
         return new PayResultVO(true, "支付成功", buildDetail(order));
     }
 
@@ -199,24 +200,39 @@ public class OrderServiceImpl implements OrderService {
         Order order = requireOwnedOrder(userId, orderId);
         OrderStatusMachine.ensure(order.getStatus(), OrderStatus.CANCELLED);
 
-        // 回滚库存
+        // 先条件更新状态（乐观锁），抢到「待支付 → 已取消」的请求才回滚库存，
+        // 避免与支付并发时重复回滚 / 取消已支付订单
+        int updated = orderMapper.update(null, new LambdaUpdateWrapper<Order>()
+                .set(Order::getStatus, OrderStatus.CANCELLED)
+                .set(Order::getCancelTime, LocalDateTime.now())
+                .eq(Order::getId, order.getId())
+                .eq(Order::getUserId, userId)
+                .eq(Order::getStatus, OrderStatus.PENDING_PAYMENT));
+        if (updated == 0) {
+            throw new BusinessException(ResultCode.ORDER_STATUS_ILLEGAL);
+        }
+
         for (OrderItem item : listOrderItems(orderId)) {
             skuMapper.update(null, new LambdaUpdateWrapper<ProductSku>()
                     .setSql("stock = stock + " + item.getQuantity())
                     .eq(ProductSku::getId, item.getSkuId()));
         }
-        order.setStatus(OrderStatus.CANCELLED);
-        order.setCancelTime(LocalDateTime.now());
-        orderMapper.updateById(order);
     }
 
     @Override
     public void confirm(Long userId, Long orderId) {
         Order order = requireOwnedOrder(userId, orderId);
         OrderStatusMachine.ensure(order.getStatus(), OrderStatus.COMPLETED);
-        order.setStatus(OrderStatus.COMPLETED);
-        order.setReceiveTime(LocalDateTime.now());
-        orderMapper.updateById(order);
+
+        int updated = orderMapper.update(null, new LambdaUpdateWrapper<Order>()
+                .set(Order::getStatus, OrderStatus.COMPLETED)
+                .set(Order::getReceiveTime, LocalDateTime.now())
+                .eq(Order::getId, orderId)
+                .eq(Order::getUserId, userId)
+                .eq(Order::getStatus, OrderStatus.PENDING_RECEIPT));
+        if (updated == 0) {
+            throw new BusinessException(ResultCode.ORDER_STATUS_ILLEGAL);
+        }
     }
 
     @Override
@@ -252,9 +268,16 @@ public class OrderServiceImpl implements OrderService {
             throw new BusinessException(ResultCode.ORDER_NOT_FOUND);
         }
         OrderStatusMachine.ensure(order.getStatus(), OrderStatus.PENDING_RECEIPT);
-        order.setStatus(OrderStatus.PENDING_RECEIPT);
-        order.setShipTime(LocalDateTime.now());
-        orderMapper.updateById(order);
+
+        int updated = orderMapper.update(null, new LambdaUpdateWrapper<Order>()
+                .set(Order::getStatus, OrderStatus.PENDING_RECEIPT)
+                .set(Order::getShipTime, LocalDateTime.now())
+                .eq(Order::getId, orderId)
+                .eq(Order::getStoreId, storeId)
+                .eq(Order::getStatus, OrderStatus.PENDING_SHIPMENT));
+        if (updated == 0) {
+            throw new BusinessException(ResultCode.ORDER_STATUS_ILLEGAL);
+        }
     }
 
     @Override
@@ -287,6 +310,18 @@ public class OrderServiceImpl implements OrderService {
             throw new BusinessException(ResultCode.ORDER_NOT_FOUND);
         }
         return order;
+    }
+
+    private Payment buildPayment(Order order, String status, LocalDateTime payTime) {
+        Payment payment = new Payment();
+        payment.setOrderId(order.getId());
+        payment.setOrderNo(order.getOrderNo());
+        payment.setUserId(order.getUserId());
+        payment.setAmount(order.getTotalAmount());
+        payment.setChannel("MOCK");
+        payment.setStatus(status);
+        payment.setPayTime(payTime);
+        return payment;
     }
 
     private List<OrderItem> listOrderItems(Long orderId) {
