@@ -1,0 +1,20 @@
+[project]
+name = "mall-agent-service"
+version = "0.1.0"
+description = "AI Agent service for the mall platform (buyer/merchant assistants)"
+requires-python = ">=3.10"
+dependencies = [
+    "fastapi",
+    "uvicorn[standard]",
+    "httpx",
+    "anthropic",
+    "pydantic",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

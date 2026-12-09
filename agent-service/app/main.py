@@ -1,0 +1,50 @@
+from fastapi import Depends, FastAPI, Header, HTTPException
+from pydantic import BaseModel
+
+from app import agent, sessions
+from app.auth import set_token
+from app.backend import BackendClient, set_client
+from app.config import load_settings
+
+
+class ChatRequest(BaseModel):
+    session_id: str | None = None
+    message: str
+
+
+class ChatResponse(BaseModel):
+    session_id: str
+    reply: str
+
+
+def require_token(authorization: str | None = Header(default=None)) -> str:
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="未登录或登录已过期")
+    token = authorization[len("Bearer "):].strip()
+    if not token:
+        raise HTTPException(status_code=401, detail="未登录或登录已过期")
+    return token
+
+
+def create_app() -> FastAPI:
+    app = FastAPI()
+    settings = load_settings()
+    set_client(BackendClient(settings.java_base_url))
+
+    @app.post("/chat", response_model=ChatResponse)
+    def chat(req: ChatRequest, token: str = Depends(require_token)):
+        sid = req.session_id or sessions.store.create()
+        sessions.store.append(sid, "user", req.message)
+        history = sessions.store.history(sid)
+        set_token(token)
+        try:
+            reply = agent.run_buyer_agent(history, settings.model)
+        finally:
+            set_token(None)
+        sessions.store.append(sid, "assistant", reply)
+        return ChatResponse(session_id=sid, reply=reply)
+
+    return app
+
+
+app = create_app()
