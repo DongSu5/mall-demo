@@ -60,3 +60,24 @@ def test_get_order_detail():
     f = FakeClient(data)
     assert _get_order_detail(f, 100) == data
     assert f.calls[0][0] == "/api/orders/100"
+
+
+def test_dispatch_tool_routes_to_handler():
+    from app.backend import set_client
+    from app.tools import dispatch_tool
+
+    f = FakeClient({"records": [], "total": 0, "current": 1, "size": 12})
+    set_client(f)
+    result = dispatch_tool("search_products", {"keyword": "杯"})
+    assert result == f.data
+    path, params = f.calls[0]
+    assert path == "/api/products"
+    assert params == {"keyword": "杯", "sort": "latest", "current": 1, "size": 12}
+
+
+def test_tool_schemas_match_handlers():
+    from app.tools import TOOL_HANDLERS, TOOL_SCHEMAS
+
+    names = [t["function"]["name"] for t in TOOL_SCHEMAS]
+    assert len(names) == 6
+    assert set(names) == set(TOOL_HANDLERS.keys())

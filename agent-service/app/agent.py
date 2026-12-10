@@ -1,6 +1,9 @@
-from anthropic import Anthropic
+import json
 
-from app.tools import BUYER_TOOLS
+from openai import OpenAI
+
+from app.config import load_settings
+from app.tools import TOOL_SCHEMAS, dispatch_tool
 
 BUYER_SYSTEM_PROMPT = (
     "你是本商城的购物助手，只服务当前登录买家本人，永远只读/操作「本人」数据。"
@@ -9,15 +12,32 @@ BUYER_SYSTEM_PROMPT = (
 )
 
 
-def run_buyer_agent(messages: list[dict], model: str = "claude-opus-5-5") -> str:
-    client = Anthropic()
-    runner = client.beta.messages.tool_runner(
-        model=model,
-        max_tokens=16000,
-        tools=BUYER_TOOLS,
-        system=BUYER_SYSTEM_PROMPT,
-        messages=messages,
-    )
-    final = runner.until_done()
-    text_blocks = [b for b in final.content if b.type == "text"]
-    return "\n".join(b.text for b in text_blocks)
+def run_buyer_agent(messages: list[dict], model: str | None = None) -> str:
+    settings = load_settings()
+    model = model or settings.model
+    client = OpenAI(api_key=settings.deepseek_api_key, base_url=settings.deepseek_base_url)
+
+    full = [{"role": "system", "content": BUYER_SYSTEM_PROMPT}, *messages]
+
+    while True:
+        resp = client.chat.completions.create(
+            model=model,
+            messages=full,
+            tools=TOOL_SCHEMAS,
+        )
+        msg = resp.choices[0].message
+        if msg.tool_calls:
+            full.append(msg)
+            for tc in msg.tool_calls:
+                args = json.loads(tc.function.arguments or "{}")
+                try:
+                    result = dispatch_tool(tc.function.name, args)
+                except Exception as exc:  # noqa: BLE001
+                    result = {"error": str(exc)}
+                full.append({
+                    "role": "tool",
+                    "tool_call_id": tc.id,
+                    "content": json.dumps(result, ensure_ascii=False, default=str),
+                })
+        else:
+            return msg.content or ""

@@ -1,12 +1,12 @@
-from app.tools.cart import get_cart
-from app.tools.catalog import get_product_detail, list_categories, search_products
-from app.tools.orders import get_order_detail, list_orders
+from app.backend import get_client
+from app.tools.cart import HANDLERS as _cart_handlers, TOOL_SCHEMAS as _cart_schemas
+from app.tools.catalog import HANDLERS as _catalog_handlers, TOOL_SCHEMAS as _catalog_schemas
+from app.tools.orders import HANDLERS as _orders_handlers, TOOL_SCHEMAS as _orders_schemas
 
-BUYER_TOOLS = [
-    search_products,
-    get_product_detail,
-    list_categories,
-    get_cart,
-    list_orders,
-    get_order_detail,
-]
+TOOL_SCHEMAS = _catalog_schemas + _orders_schemas + _cart_schemas
+TOOL_HANDLERS = {**_catalog_handlers, **_orders_handlers, **_cart_handlers}
+
+
+def dispatch_tool(name: str, args: dict) -> dict:
+    handler = TOOL_HANDLERS[name]
+    return handler(get_client(), **args)
