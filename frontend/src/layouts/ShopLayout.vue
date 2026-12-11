@@ -66,6 +66,8 @@
       <router-view />
     </main>
 
+    <ShopAssistant v-if="auth.isLoggedIn" />
+
     <footer class="shop-foot">
       <div class="container">
         <span>优选商城 · 多商家市集</span>
@@ -82,6 +84,7 @@ import { ElMessage } from 'element-plus'
 import { ArrowDown, Search, ShoppingCart } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 import { useCartStore } from '@/stores/cart'
+import ShopAssistant from '@/components/ShopAssistant.vue'
 
 const auth = useAuthStore()
 const cart = useCartStore()
