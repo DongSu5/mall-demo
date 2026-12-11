@@ -1,3 +1,5 @@
+import json
+
 import httpx
 import pytest
 
@@ -63,3 +65,56 @@ def test_get_http_error_raises():
     c = BackendClient("http://x", transport=httpx.MockTransport(handler))
     with pytest.raises(httpx.HTTPStatusError):
         c.get("/api/products")
+
+
+def test_post_adds_auth_and_json_body():
+    set_token("tok123")
+    captured = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["method"] = request.method
+        captured["auth"] = request.headers.get("authorization")
+        captured["json"] = json.loads(request.content)
+        return httpx.Response(200, json={"code": 200, "message": "ok", "data": {"id": 1}})
+
+    c = BackendClient("http://x", transport=httpx.MockTransport(handler))
+    result = c.post("/api/merchant/products", json={"name": "杯", "categoryId": 1})
+
+    assert captured["method"] == "POST"
+    assert captured["auth"] == "Bearer tok123"
+    assert captured["json"] == {"name": "杯", "categoryId": 1}
+    assert result["data"] == {"id": 1}
+
+
+def test_put_adds_auth_and_json_body():
+    set_token("tok123")
+    captured = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["method"] = request.method
+        captured["auth"] = request.headers.get("authorization")
+        captured["json"] = json.loads(request.content)
+        return httpx.Response(200, json={"code": 200, "message": "ok", "data": {"id": 2}})
+
+    c = BackendClient("http://x", transport=httpx.MockTransport(handler))
+    c.put("/api/merchant/products/2", json={"name": "杯"})
+
+    assert captured["method"] == "PUT"
+    assert captured["auth"] == "Bearer tok123"
+    assert captured["json"] == {"name": "杯"}
+
+
+def test_delete_adds_auth_without_body():
+    set_token("tok123")
+    captured = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["method"] = request.method
+        captured["auth"] = request.headers.get("authorization")
+        return httpx.Response(200, json={"code": 200, "message": "ok", "data": None})
+
+    c = BackendClient("http://x", transport=httpx.MockTransport(handler))
+    c.delete("/api/merchant/products/3")
+
+    assert captured["method"] == "DELETE"
+    assert captured["auth"] == "Bearer tok123"

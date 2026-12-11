@@ -19,12 +19,30 @@ class BackendClient:
     def __init__(self, base_url: str, transport: httpx.BaseTransport | None = None):
         self._client = httpx.Client(base_url=base_url, transport=transport)
 
-    def get(self, path: str, params: dict | None = None) -> dict:
+    def _headers(self) -> dict:
         headers = {}
         token = get_token()
         if token:
             headers["Authorization"] = f"Bearer {token}"
-        resp = self._client.get(path, params=params, headers=headers)
+        return headers
+
+    def get(self, path: str, params: dict | None = None) -> dict:
+        resp = self._client.get(path, params=params, headers=self._headers())
+        resp.raise_for_status()
+        return resp.json()
+
+    def post(self, path: str, json: dict | None = None) -> dict:
+        resp = self._client.post(path, json=json, headers=self._headers())
+        resp.raise_for_status()
+        return resp.json()
+
+    def put(self, path: str, json: dict | None = None) -> dict:
+        resp = self._client.put(path, json=json, headers=self._headers())
+        resp.raise_for_status()
+        return resp.json()
+
+    def delete(self, path: str) -> dict:
+        resp = self._client.delete(path, headers=self._headers())
         resp.raise_for_status()
         return resp.json()
 
