@@ -31,18 +31,25 @@ def create_app() -> FastAPI:
     settings = load_settings()
     set_client(BackendClient(settings.java_base_url))
 
-    @app.post("/chat", response_model=ChatResponse)
-    def chat(req: ChatRequest, token: str = Depends(require_token)):
+    def run_chat(req: ChatRequest, token: str, run_fn) -> ChatResponse:
         sid = req.session_id or sessions.store.create()
         sessions.store.append(sid, "user", req.message)
         history = sessions.store.history(sid)
         set_token(token)
         try:
-            reply = agent.run_buyer_agent(history, settings.model)
+            reply = run_fn(history, settings.model)
         finally:
             set_token(None)
         sessions.store.append(sid, "assistant", reply)
         return ChatResponse(session_id=sid, reply=reply)
+
+    @app.post("/chat", response_model=ChatResponse)
+    def chat(req: ChatRequest, token: str = Depends(require_token)):
+        return run_chat(req, token, agent.run_buyer_agent)
+
+    @app.post("/chat/merchant", response_model=ChatResponse)
+    def chat_merchant(req: ChatRequest, token: str = Depends(require_token)):
+        return run_chat(req, token, agent.run_merchant_agent)
 
     return app
 

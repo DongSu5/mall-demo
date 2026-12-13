@@ -52,3 +52,16 @@ def test_create_app_wires_backend_client():
     set_client(None)
     create_app()
     assert isinstance(get_client(), BackendClient)
+
+
+def test_chat_merchant_returns_reply(client, monkeypatch):
+    monkeypatch.setattr("app.agent.run_merchant_agent", lambda messages, model="": "商家回复")
+    r = client.post("/chat/merchant", json={"message": "本店待发货订单"},
+                    headers={"Authorization": "Bearer tok"})
+    assert r.status_code == 200
+    assert r.json()["reply"] == "商家回复"
+
+
+def test_chat_merchant_missing_token_401(client):
+    r = client.post("/chat/merchant", json={"message": "hi"})
+    assert r.status_code == 401
