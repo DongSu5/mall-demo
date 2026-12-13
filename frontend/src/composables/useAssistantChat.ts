@@ -130,6 +130,7 @@ export function useAssistantChat(storageKey: string, backend: AssistantBackend) 
   }
 
   async function selectSession(sid: string) {
+    if (loading.value) return
     try {
       const msgs = await backend.getMessages(sid)
       messages.value = msgs.map((m) => ({ ...m, thinking: false }))
@@ -143,6 +144,7 @@ export function useAssistantChat(storageKey: string, backend: AssistantBackend) 
   }
 
   async function removeSession(sid: string) {
+    if (loading.value) return
     try {
       await backend.deleteSession(sid)
       sessions.value = sessions.value.filter((s) => s.session_id !== sid)
