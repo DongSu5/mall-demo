@@ -3,16 +3,26 @@
     <transition name="panel">
       <div v-if="open" class="panel">
         <header class="panel-head">
-          <span class="panel-title">商家助手</span>
-          <button class="head-close" :aria-label="'关闭'" @click="open = false">
-            <el-icon><Close /></el-icon>
-          </button>
+          <div class="head-title">
+            <span class="head-mark"><el-icon><Shop /></el-icon></span>
+            <span class="head-text">商家助手</span>
+          </div>
+          <div class="head-actions">
+            <button class="new-session" title="开启新会话" :aria-label="'开启新会话'" @click="newSession">
+              <el-icon><Plus /></el-icon>
+              <span>新会话</span>
+            </button>
+            <button class="head-close" :aria-label="'关闭'" @click="open = false">
+              <el-icon><Close /></el-icon>
+            </button>
+          </div>
         </header>
 
         <div ref="listEl" class="messages">
           <div v-if="messages.length === 0" class="welcome">
+            <div class="welcome-avatar"><el-icon><MagicStick /></el-icon></div>
             <p class="welcome-title">你好，我是商家助手</p>
-            <p class="welcome-sub">可以帮你上架商品、查订单、看经营数据</p>
+            <p class="welcome-sub">帮你上架商品、查订单、看经营数据</p>
             <div class="chips">
               <button v-for="q in quickQuestions" :key="q" class="chip" @click="send(q)">
                 {{ q }}
@@ -21,11 +31,14 @@
           </div>
 
           <div v-for="(m, i) in messages" :key="i" class="msg" :class="m.role">
-            <div
-              class="bubble"
-              :class="{ typing: m.thinking }"
-              v-html="m.thinking ? '正在思考…' : renderMarkdown(m.content)"
-            ></div>
+            <div v-if="m.role === 'assistant'" class="avatar ai">
+              <el-icon><MagicStick /></el-icon>
+            </div>
+            <div class="bubble" :class="{ typing: m.thinking }">
+              <span v-if="m.thinking" class="typing-dots"><i></i><i></i><i></i></span>
+              <span v-else class="md" v-html="renderMarkdown(m.content)"></span>
+            </div>
+            <div v-if="m.role === 'user'" class="avatar user">{{ initial }}</div>
           </div>
         </div>
 
@@ -48,82 +61,28 @@
     </transition>
 
     <button class="fab" :class="{ active: open }" :aria-label="'商家助手'" @click="toggle">
-      <el-icon :size="22"><ChatDotRound /></el-icon>
+      <el-icon :size="26"><ChatDotRound /></el-icon>
     </button>
   </div>
 </template>
 
 <script setup lang="ts">
-import { nextTick, ref } from 'vue'
-import { ElMessage } from 'element-plus'
-import { ChatDotRound, Close, Promotion } from '@element-plus/icons-vue'
+import { computed } from 'vue'
+import { ChatDotRound, Close, MagicStick, Plus, Promotion, Shop } from '@element-plus/icons-vue'
 import { chatMerchant } from '@/api/agent'
+import { useAuthStore } from '@/stores/auth'
+import { useAssistantChat } from '@/composables/useAssistantChat'
 import { renderMarkdown } from '@/utils/markdown'
 
-interface Msg {
-  role: 'user' | 'assistant'
-  content: string
-  thinking?: boolean
-}
-
-const open = ref(false)
-const messages = ref<Msg[]>([])
-const input = ref('')
-const sessionId = ref<string | null>(null)
-const loading = ref(false)
-const listEl = ref<HTMLElement | null>(null)
+const auth = useAuthStore()
+const initial = computed(() => (auth.displayName || '我').slice(0, 1).toUpperCase())
 
 const quickQuestions = ['帮我上架商品', '本店最近卖得怎么样', '有哪些待发货']
 
-async function scrollToBottom() {
-  await nextTick()
-  if (listEl.value) {
-    listEl.value.scrollTop = listEl.value.scrollHeight
-  }
-}
-
-function toggle() {
-  open.value = !open.value
-  if (open.value) scrollToBottom()
-}
-
-async function send(text?: string) {
-  const content = (text ?? input.value).trim()
-  if (!content || loading.value) return
-  messages.value.push({ role: 'user', content })
-  input.value = ''
-  loading.value = true
-  // 先放一条「正在思考」的助手消息，收到回复后在同一气泡里逐字打印
-  messages.value.push({ role: 'assistant', content: '', thinking: true })
-  const idx = messages.value.length - 1
-  scrollToBottom()
-
-  let reply: string
-  try {
-    const res = await chatMerchant(sessionId.value, content)
-    sessionId.value = res.session_id
-    reply = res.reply
-  } catch {
-    ElMessage.error('助手暂时不可用，请稍后重试')
-    reply = '抱歉，我暂时无法回答，请稍后再试。'
-  }
-  loading.value = false
-  await typeReply(idx, reply)
-  scrollToBottom()
-}
-
-function sleep(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms))
-}
-
-async function typeReply(idx: number, reply: string) {
-  messages.value[idx].thinking = false
-  for (let i = 0; i <= reply.length; i++) {
-    messages.value[idx].content = reply.slice(0, i)
-    scrollToBottom()
-    await sleep(12)
-  }
-}
+const { open, messages, input, loading, listEl, toggle, newSession, send } = useAssistantChat(
+  `mall-assistant-merchant:${auth.user?.id ?? 'anon'}`,
+  chatMerchant
+)
 </script>
 
 <style scoped>
@@ -134,43 +93,61 @@ async function typeReply(idx: number, reply: string) {
   z-index: 1000;
 }
 
+/* ---- 悬浮入口（显眼） ---- */
 .fab {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 52px;
-  height: 52px;
+  width: 58px;
+  height: 58px;
   border: none;
-  border-radius: 999px;
-  background: var(--brand);
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--brand), var(--brand-dark));
   color: #fff;
   cursor: pointer;
-  box-shadow: 0 6px 20px rgba(31, 35, 41, 0.25);
-  transition: background 0.2s, transform 0.2s;
+  box-shadow: 0 10px 28px rgba(255, 107, 53, 0.45), 0 2px 8px rgba(255, 107, 53, 0.3);
+  transition: transform 0.2s, box-shadow 0.2s;
+}
+
+.fab::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid var(--brand);
+  animation: fab-pulse 2.4s ease-out infinite;
 }
 
 .fab:hover {
-  background: var(--brand-dark);
-  transform: translateY(-2px);
+  transform: translateY(-3px);
+  box-shadow: 0 14px 34px rgba(255, 107, 53, 0.55), 0 4px 12px rgba(255, 107, 53, 0.35);
 }
 
-.fab.active {
-  background: var(--brand-dark);
+.fab.active::before {
+  animation: none;
+  opacity: 0;
 }
 
+@keyframes fab-pulse {
+  0% { transform: scale(1); opacity: 0.65; }
+  100% { transform: scale(1.65); opacity: 0; }
+}
+
+/* ---- 面板 ---- */
 .panel {
   position: absolute;
   right: 0;
-  bottom: 64px;
+  bottom: 72px;
   display: flex;
   flex-direction: column;
-  width: 360px;
-  height: 480px;
+  width: 380px;
+  height: 520px;
   max-height: calc(100vh - 120px);
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-md);
+  border-radius: 14px;
+  box-shadow: 0 18px 48px rgba(16, 24, 40, 0.22);
   overflow: hidden;
 }
 
@@ -179,16 +156,58 @@ async function typeReply(idx: number, reply: string) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 16px;
-  background: var(--brand);
+  gap: 10px;
+  padding: 12px 14px;
+  background: linear-gradient(135deg, var(--brand), var(--brand-dark));
   color: #fff;
 }
 
-.panel-title {
+.head-title {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.head-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  background: rgba(255, 255, 255, 0.18);
+  border-radius: 7px;
+  font-size: 16px;
+}
+
+.head-text {
   font-family: var(--font-display);
   font-weight: 700;
-  font-size: 15px;
+  font-size: 16px;
   letter-spacing: 1px;
+}
+
+.head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.new-session {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.new-session:hover {
+  background: rgba(255, 255, 255, 0.24);
 }
 
 .head-close {
@@ -205,16 +224,17 @@ async function typeReply(idx: number, reply: string) {
 }
 
 .head-close:hover {
-  background: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.18);
 }
 
+/* ---- 消息区 ---- */
 .messages {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 14px;
+  gap: 14px;
+  padding: 16px 14px;
   overflow-y: auto;
   overflow-x: hidden;
   background: var(--bg);
@@ -224,6 +244,20 @@ async function typeReply(idx: number, reply: string) {
   margin: auto 0;
   text-align: center;
   padding: 0 8px;
+}
+
+.welcome-avatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 52px;
+  margin: 0 auto 14px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, var(--brand), var(--brand-dark));
+  color: #fff;
+  font-size: 24px;
+  box-shadow: 0 8px 20px rgba(255, 107, 53, 0.3);
 }
 
 .welcome-title {
@@ -255,6 +289,7 @@ async function typeReply(idx: number, reply: string) {
   font-size: 13px;
   padding: 6px 12px;
   cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
 }
 
 .chip:hover {
@@ -264,8 +299,8 @@ async function typeReply(idx: number, reply: string) {
 
 .msg {
   display: flex;
-  flex-shrink: 0;
-  min-width: 0;
+  align-items: flex-end;
+  gap: 8px;
   max-width: 100%;
 }
 
@@ -277,13 +312,36 @@ async function typeReply(idx: number, reply: string) {
   justify-content: flex-start;
 }
 
+.avatar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.avatar.ai {
+  background: linear-gradient(135deg, var(--brand), var(--brand-dark));
+  color: #fff;
+}
+
+.avatar.user {
+  background: var(--ink-2);
+  color: #fff;
+  font-family: var(--font-display);
+}
+
 .bubble {
   min-width: 0;
-  max-width: 82%;
-  padding: 9px 12px;
-  border-radius: 10px;
+  max-width: 76%;
+  padding: 10px 13px;
+  border-radius: 12px;
   font-size: 14px;
-  line-height: 1.55;
+  line-height: 1.6;
   word-break: break-word;
   overflow-wrap: anywhere;
 }
@@ -299,53 +357,45 @@ async function typeReply(idx: number, reply: string) {
   color: var(--ink);
   border: 1px solid var(--line);
   border-bottom-left-radius: 4px;
+  box-shadow: 0 1px 3px rgba(16, 24, 40, 0.05);
 }
 
 .bubble.typing {
   color: var(--muted);
+  padding: 14px 13px;
 }
 
-.bubble :deep(p) {
-  margin: 0;
+.typing-dots {
+  display: inline-flex;
+  gap: 4px;
 }
 
-.bubble :deep(ul),
-.bubble :deep(ol) {
-  margin: 4px 0;
-  padding-left: 18px;
+.typing-dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--muted);
+  animation: dot-blink 1.2s infinite;
 }
 
-.bubble :deep(.table-wrap) {
-  overflow-x: auto;
-  max-width: 100%;
+.typing-dots i:nth-child(2) { animation-delay: 0.2s; }
+.typing-dots i:nth-child(3) { animation-delay: 0.4s; }
+
+@keyframes dot-blink {
+  0%, 80%, 100% { opacity: 0.25; }
+  40% { opacity: 1; }
 }
 
-.bubble :deep(table) {
-  border-collapse: collapse;
-  margin: 6px 0;
-  font-size: 12px;
-}
+/* markdown 内容 */
+.md :deep(p) { margin: 0; }
+.md :deep(ul), .md :deep(ol) { margin: 4px 0; padding-left: 18px; }
+.md :deep(.table-wrap) { overflow-x: auto; max-width: 100%; }
+.md :deep(table) { border-collapse: collapse; margin: 6px 0; font-size: 12px; }
+.md :deep(th), .md :deep(td) { border: 1px solid var(--line); padding: 4px 8px; text-align: left; white-space: nowrap; }
+.md :deep(th) { background: var(--brand-soft); }
+.md :deep(code) { font-family: var(--font-mono); font-size: 0.9em; background: var(--bg); padding: 0 3px; border-radius: 4px; }
 
-.bubble :deep(th),
-.bubble :deep(td) {
-  border: 1px solid var(--line);
-  padding: 4px 8px;
-  text-align: left;
-  white-space: nowrap;
-}
-
-.bubble :deep(th) {
-  background: var(--brand-soft);
-}
-
-.bubble :deep(code) {
-  font-family: var(--font-mono);
-  font-size: 0.9em;
-  background: var(--bg);
-  padding: 0 3px;
-  border-radius: 4px;
-}
-
+/* ---- 输入栏 ---- */
 .input-bar {
   flex-shrink: 0;
   display: flex;
@@ -377,5 +427,10 @@ async function typeReply(idx: number, reply: string) {
 .panel-leave-to {
   opacity: 0;
   transform: translateY(8px) scale(0.98);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fab::before { animation: none; }
+  .typing-dots i { animation: none; opacity: 0.5; }
 }
 </style>

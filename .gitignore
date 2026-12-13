@@ -21,6 +21,7 @@ frontend/.vite/
 # ---- Runtime ----
 backend/uploads/
 backend/logs/
+agent-service/data/
 *.log
 
 # ---- OS ----
