@@ -66,6 +66,32 @@ def create_app(store=None) -> FastAPI:
     def chat_merchant(req: ChatRequest, token: str = Depends(require_token)):
         return run_chat(req, token, agent.run_merchant_agent, "merchant")
 
+    @app.get("/chat/sessions")
+    def list_buyer_sessions(token: str = Depends(require_token)):
+        return session_store.list_sessions(extract_user_id(token), "buyer")
+
+    @app.get("/chat/merchant/sessions")
+    def list_merchant_sessions(token: str = Depends(require_token)):
+        return session_store.list_sessions(extract_user_id(token), "merchant")
+
+    @app.get("/chat/sessions/{session_id}/messages")
+    def get_buyer_session_messages(session_id: str, token: str = Depends(require_token)):
+        return session_store.history(extract_user_id(token), "buyer", session_id)
+
+    @app.get("/chat/merchant/sessions/{session_id}/messages")
+    def get_merchant_session_messages(session_id: str, token: str = Depends(require_token)):
+        return session_store.history(extract_user_id(token), "merchant", session_id)
+
+    @app.delete("/chat/sessions/{session_id}")
+    def delete_buyer_session(session_id: str, token: str = Depends(require_token)):
+        session_store.delete_session(extract_user_id(token), "buyer", session_id)
+        return {"ok": True}
+
+    @app.delete("/chat/merchant/sessions/{session_id}")
+    def delete_merchant_session(session_id: str, token: str = Depends(require_token)):
+        session_store.delete_session(extract_user_id(token), "merchant", session_id)
+        return {"ok": True}
+
     return app
 
 
