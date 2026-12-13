@@ -3,7 +3,7 @@ import json
 from openai import OpenAI
 
 from app.config import load_settings
-from app.tools import TOOL_SCHEMAS, dispatch_tool
+from app.tools import BUYER_TOOL_HANDLERS, BUYER_TOOL_SCHEMAS, dispatch_tool
 
 BUYER_SYSTEM_PROMPT = (
     "你是本商城的购物助手，只服务当前登录买家本人，永远只读/操作「本人」数据。"
@@ -23,7 +23,7 @@ def run_buyer_agent(messages: list[dict], model: str | None = None) -> str:
         resp = client.chat.completions.create(
             model=model,
             messages=full,
-            tools=TOOL_SCHEMAS,
+            tools=BUYER_TOOL_SCHEMAS,
         )
         msg = resp.choices[0].message
         if msg.tool_calls:
@@ -31,7 +31,7 @@ def run_buyer_agent(messages: list[dict], model: str | None = None) -> str:
             for tc in msg.tool_calls:
                 args = json.loads(tc.function.arguments or "{}")
                 try:
-                    result = dispatch_tool(tc.function.name, args)
+                    result = dispatch_tool(BUYER_TOOL_HANDLERS, tc.function.name, args)
                 except Exception as exc:  # noqa: BLE001
                     result = {"error": str(exc)}
                 full.append({

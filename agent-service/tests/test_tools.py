@@ -64,11 +64,11 @@ def test_get_order_detail():
 
 def test_dispatch_tool_routes_to_handler():
     from app.backend import set_client
-    from app.tools import dispatch_tool
+    from app.tools import BUYER_TOOL_HANDLERS, dispatch_tool
 
     f = FakeClient({"records": [], "total": 0, "current": 1, "size": 12})
     set_client(f)
-    result = dispatch_tool("search_products", {"keyword": "杯"})
+    result = dispatch_tool(BUYER_TOOL_HANDLERS, "search_products", {"keyword": "杯"})
     assert result == f.data
     path, params = f.calls[0]
     assert path == "/api/products"
@@ -76,8 +76,34 @@ def test_dispatch_tool_routes_to_handler():
 
 
 def test_tool_schemas_match_handlers():
-    from app.tools import TOOL_HANDLERS, TOOL_SCHEMAS
+    from app.tools import (
+        BUYER_TOOL_HANDLERS,
+        BUYER_TOOL_SCHEMAS,
+        MERCHANT_TOOL_HANDLERS,
+        MERCHANT_TOOL_SCHEMAS,
+    )
 
-    names = [t["function"]["name"] for t in TOOL_SCHEMAS]
-    assert len(names) == 6
-    assert set(names) == set(TOOL_HANDLERS.keys())
+    buyer_names = [t["function"]["name"] for t in BUYER_TOOL_SCHEMAS]
+    assert len(buyer_names) == 6
+    assert set(buyer_names) == set(BUYER_TOOL_HANDLERS.keys())
+
+    merchant_names = [t["function"]["name"] for t in MERCHANT_TOOL_SCHEMAS]
+    assert len(merchant_names) == 3
+    assert set(merchant_names) == set(MERCHANT_TOOL_HANDLERS.keys())
+
+
+def test_merchant_list_my_products():
+    data = {"records": [{"id": 1, "name": "杯"}], "total": 1}
+    f = FakeClient(data)
+    from app.tools.merchant import _list_my_products
+
+    assert _list_my_products(f, None, None, 1, 10) == data
+    assert f.calls[0] == ("/api/merchant/products", {"current": 1, "size": 10})
+
+
+def test_merchant_get_product_detail():
+    f = FakeClient({"id": 9})
+    from app.tools.merchant import _get_product_detail
+
+    assert _get_product_detail(f, 9) == {"id": 9}
+    assert f.calls[0][0] == "/api/merchant/products/9"
