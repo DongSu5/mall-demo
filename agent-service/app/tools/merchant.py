@@ -55,6 +55,42 @@ def _get_store_stats(client):
     }
 
 
+def _sales_query(client, group_by, status=None):
+    orders = _iter_all_orders(client, status)
+    if group_by == "product":
+        agg = {}
+        for order in orders:
+            for item in order.get("items", []):
+                name = item.get("productName")
+                if not name:
+                    continue
+                slot = agg.setdefault(name, {"quantity": 0, "subtotal": 0.0})
+                slot["quantity"] += item.get("quantity", 0) or 0
+                slot["subtotal"] += float(item.get("subtotal", 0) or 0)
+        items = [
+            {"product_name": n, "quantity": s["quantity"], "subtotal": s["subtotal"]}
+            for n, s in agg.items()
+        ]
+        items.sort(key=lambda x: x["quantity"], reverse=True)
+        return {"items": items}
+    if group_by == "day":
+        agg = {}
+        for order in orders:
+            date = (order.get("createdAt") or "")[:10]
+            if not date:
+                continue
+            slot = agg.setdefault(date, {"orders": 0, "subtotal": 0.0})
+            slot["orders"] += 1
+            slot["subtotal"] += float(order.get("totalAmount", 0) or 0)
+        items = [
+            {"date": d, "orders": s["orders"], "subtotal": s["subtotal"]}
+            for d, s in agg.items()
+        ]
+        items.sort(key=lambda x: x["date"])
+        return {"items": items}
+    raise ValueError(f"不支持的聚合维度: {group_by}")
+
+
 TOOL_SCHEMAS = [
     {
         "type": "function",
@@ -127,6 +163,21 @@ TOOL_SCHEMAS = [
             "parameters": {"type": "object", "properties": {}},
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "sales_query",
+            "description": "卖家想按商品或按天聚合本店销售统计（只读）时调用。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "group_by": {"type": "string", "enum": ["product", "day"], "description": "聚合维度：product 按商品，day 按天"},
+                    "status": {"type": "string", "enum": ["PENDING_PAYMENT", "PENDING_SHIPMENT", "PENDING_RECEIPT", "COMPLETED", "CANCELLED"], "description": "订单状态过滤，可选"},
+                },
+                "required": ["group_by"],
+            },
+        },
+    },
 ]
 
 
@@ -137,4 +188,5 @@ HANDLERS = {
     "list_orders": _list_orders,
     "get_order_detail": _get_order_detail,
     "get_store_stats": _get_store_stats,
+    "sales_query": _sales_query,
 }

@@ -91,7 +91,7 @@ def test_tool_schemas_match_handlers():
     assert set(buyer_names) == set(BUYER_TOOL_HANDLERS.keys())
 
     merchant_names = [t["function"]["name"] for t in MERCHANT_TOOL_SCHEMAS]
-    assert len(merchant_names) == 6
+    assert len(merchant_names) == 7
     assert set(merchant_names) == set(MERCHANT_TOOL_HANDLERS.keys())
 
 
@@ -176,3 +176,38 @@ def test_get_store_stats_counts():
     assert _get_store_stats(StatsClient({})) == {
         "product_total": 5, "on_sale": 3, "pending_shipment": 2, "completed": 4,
     }
+
+
+def test_sales_query_by_product():
+    f = FakeClient({"records": [
+        {"id": 1, "createdAt": "2026-12-01T10:00:00",
+         "items": [{"productName": "杯", "quantity": 2, "subtotal": 178.0}]},
+    ], "total": 1})
+    from app.tools.merchant import _sales_query
+
+    assert _sales_query(f, "product") == {
+        "items": [{"product_name": "杯", "quantity": 2, "subtotal": 178.0}],
+    }
+
+
+def test_sales_query_by_day():
+    f = FakeClient({"records": [
+        {"id": 1, "createdAt": "2026-12-01T10:00:00", "totalAmount": 100.0},
+        {"id": 2, "createdAt": "2026-12-01T11:00:00", "totalAmount": 50.0},
+        {"id": 3, "createdAt": "2026-12-02T09:00:00", "totalAmount": 200.0},
+    ], "total": 3})
+    from app.tools.merchant import _sales_query
+
+    assert _sales_query(f, "day") == {
+        "items": [
+            {"date": "2026-12-01", "orders": 2, "subtotal": 150.0},
+            {"date": "2026-12-02", "orders": 1, "subtotal": 200.0},
+        ],
+    }
+
+
+def test_sales_query_empty():
+    f = FakeClient({"records": [], "total": 0})
+    from app.tools.merchant import _sales_query
+
+    assert _sales_query(f, "day") == {"items": []}
