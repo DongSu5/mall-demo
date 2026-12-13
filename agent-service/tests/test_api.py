@@ -2,11 +2,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import create_app
+from app.sessions import MemorySessionStore
 
 
 @pytest.fixture()
 def client():
-    return TestClient(create_app())
+    return TestClient(create_app(store=MemorySessionStore()))
 
 
 def test_chat_returns_reply(client, monkeypatch):

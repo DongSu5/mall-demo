@@ -13,6 +13,11 @@ class Settings:
     model: str
     deepseek_api_key: str | None
     deepseek_base_url: str
+    db_host: str
+    db_port: int
+    db_user: str
+    db_password: str
+    db_name: str
 
 
 def load_settings() -> Settings:
@@ -21,4 +26,9 @@ def load_settings() -> Settings:
         model=os.environ.get("DEEPSEEK_MODEL", "deepseek-flash"),
         deepseek_api_key=os.environ.get("DEEPSEEK_API_KEY"),
         deepseek_base_url=os.environ.get("DEEPSEEK_BASE_URL", "https://api.deepseek.com"),
+        db_host=os.environ.get("DB_HOST", "localhost"),
+        db_port=int(os.environ.get("DB_PORT", "3306")),
+        db_user=os.environ.get("DB_USERNAME", "mall_user"),
+        db_password=os.environ.get("DB_PASSWORD", "mall_pass_2024"),
+        db_name=os.environ.get("DB_NAME", "mall"),
     )
