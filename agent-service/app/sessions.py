@@ -1,3 +1,4 @@
+import time
 import uuid
 
 import pymysql
@@ -17,6 +18,12 @@ class SessionStore:
     def history(self, user_id: str, assistant_type: str, session_id: str) -> list[dict]:
         raise NotImplementedError
 
+    def list_sessions(self, user_id: str, assistant_type: str) -> list[dict]:
+        raise NotImplementedError
+
+    def delete_session(self, user_id: str, assistant_type: str, session_id: str) -> None:
+        raise NotImplementedError
+
 
 class MemorySessionStore(SessionStore):
     """进程内字典存储（测试用）。"""
@@ -31,11 +38,30 @@ class MemorySessionStore(SessionStore):
 
     def append(self, user_id, assistant_type, session_id, role, content):
         self._sessions.setdefault((user_id, assistant_type), {}).setdefault(session_id, []).append(
-            {"role": role, "content": content}
+            {"role": role, "content": content, "ts": time.time()}
         )
 
     def history(self, user_id, assistant_type, session_id):
-        return list(self._sessions.get((user_id, assistant_type), {}).get(session_id, []))
+        msgs = self._sessions.get((user_id, assistant_type), {}).get(session_id, [])
+        return [{"role": m["role"], "content": m["content"]} for m in msgs]
+
+    def list_sessions(self, user_id, assistant_type):
+        result = []
+        for sid, msgs in self._sessions.get((user_id, assistant_type), {}).items():
+            if not msgs:
+                continue
+            first_user = next((m for m in msgs if m["role"] == "user"), None)
+            result.append({
+                "session_id": sid,
+                "title": (first_user["content"] if first_user else "")[:30],
+                "message_count": len(msgs),
+                "updated_at": msgs[-1]["ts"],
+            })
+        result.sort(key=lambda s: s["updated_at"], reverse=True)
+        return result
+
+    def delete_session(self, user_id, assistant_type, session_id):
+        self._sessions.get((user_id, assistant_type), {}).pop(session_id, None)
 
 
 _TABLE_SQL = """
