@@ -1,4 +1,4 @@
-from app.backend import unwrap
+from app.backend import BackendError, unwrap
 from app.tools.catalog import _list_categories
 
 
@@ -10,6 +10,35 @@ def _list_my_products(client, keyword=None, status=None, page=1, size=10):
 
 def _get_product_detail(client, product_id):
     return unwrap(client.get(f"/api/merchant/products/{product_id}"))
+
+
+def _list_orders(client, status=None, page=1, size=10):
+    params = {"status": status, "current": page, "size": size}
+    params = {k: v for k, v in params.items() if v is not None}
+    return unwrap(client.get("/api/merchant/orders", params=params))
+
+
+def _iter_all_orders(client, status=None):
+    size = 50
+    current = 1
+    orders = []
+    while True:
+        params = {"status": status, "current": current, "size": size}
+        params = {k: v for k, v in params.items() if v is not None}
+        data = unwrap(client.get("/api/merchant/orders", params=params))
+        records = data.get("records", [])
+        orders.extend(records)
+        if not records or len(orders) >= data.get("total", 0):
+            break
+        current += 1
+    return orders
+
+
+def _get_order_detail(client, order_id):
+    for order in _iter_all_orders(client):
+        if order.get("id") == order_id:
+            return order
+    raise BackendError("订单不存在")
 
 
 TOOL_SCHEMAS = [
@@ -49,6 +78,33 @@ TOOL_SCHEMAS = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "list_orders",
+            "description": "卖家想查看本店订单列表时调用。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "status": {"type": "string", "enum": ["PENDING_PAYMENT", "PENDING_SHIPMENT", "PENDING_RECEIPT", "COMPLETED", "CANCELLED"], "description": "订单状态，可选，省略则查全部"},
+                    "page": {"type": "integer", "description": "页码，从1开始"},
+                    "size": {"type": "integer", "description": "每页数量"},
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_order_detail",
+            "description": "卖家想查看本店某笔订单的详情与状态时调用。",
+            "parameters": {
+                "type": "object",
+                "properties": {"order_id": {"type": "integer", "description": "订单ID（数字）"}},
+                "required": ["order_id"],
+            },
+        },
+    },
 ]
 
 
@@ -56,4 +112,6 @@ HANDLERS = {
     "list_categories": _list_categories,
     "list_my_products": _list_my_products,
     "get_product_detail": _get_product_detail,
+    "list_orders": _list_orders,
+    "get_order_detail": _get_order_detail,
 }

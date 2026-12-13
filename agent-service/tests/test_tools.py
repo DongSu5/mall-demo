@@ -1,3 +1,6 @@
+import pytest
+
+from app.backend import BackendError
 from app.tools.cart import _get_cart
 from app.tools.catalog import _get_product_detail, _list_categories, _search_products
 from app.tools.orders import _get_order_detail, _list_orders
@@ -88,7 +91,7 @@ def test_tool_schemas_match_handlers():
     assert set(buyer_names) == set(BUYER_TOOL_HANDLERS.keys())
 
     merchant_names = [t["function"]["name"] for t in MERCHANT_TOOL_SCHEMAS]
-    assert len(merchant_names) == 3
+    assert len(merchant_names) == 5
     assert set(merchant_names) == set(MERCHANT_TOOL_HANDLERS.keys())
 
 
@@ -107,3 +110,48 @@ def test_merchant_get_product_detail():
 
     assert _get_product_detail(f, 9) == {"id": 9}
     assert f.calls[0][0] == "/api/merchant/products/9"
+
+
+def test_merchant_list_orders():
+    data = {"records": [], "total": 0}
+    f = FakeClient(data)
+    from app.tools.merchant import _list_orders
+
+    _list_orders(f, "PENDING_SHIPMENT", 1, 10)
+    assert f.calls[0] == ("/api/merchant/orders", {"status": "PENDING_SHIPMENT", "current": 1, "size": 10})
+
+
+def test_merchant_get_order_detail_found():
+    f = FakeClient({"records": [{"id": 5, "orderNo": "X"}], "total": 1})
+    from app.tools.merchant import _get_order_detail
+
+    assert _get_order_detail(f, 5) == {"id": 5, "orderNo": "X"}
+
+
+def test_merchant_get_order_detail_not_found():
+    f = FakeClient({"records": [], "total": 0})
+    from app.tools.merchant import _get_order_detail
+
+    with pytest.raises(BackendError, match="订单不存在"):
+        _get_order_detail(f, 999)
+
+
+def test_merchant_iter_all_orders_paginates():
+    class PagedClient:
+        def __init__(self):
+            self.calls = []
+
+        def get(self, path, params=None):
+            self.calls.append((path, params))
+            current = params["current"]
+            if current == 1:
+                data = {"records": [{"id": 1}, {"id": 2}], "total": 3}
+            else:
+                data = {"records": [{"id": 3}], "total": 3}
+            return {"code": 200, "message": "ok", "data": data}
+
+    from app.tools.merchant import _iter_all_orders
+
+    c = PagedClient()
+    assert [o["id"] for o in _iter_all_orders(c)] == [1, 2, 3]
+    assert [call[1]["current"] for call in c.calls] == [1, 2]
