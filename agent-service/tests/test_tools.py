@@ -91,7 +91,7 @@ def test_tool_schemas_match_handlers():
     assert set(buyer_names) == set(BUYER_TOOL_HANDLERS.keys())
 
     merchant_names = [t["function"]["name"] for t in MERCHANT_TOOL_SCHEMAS]
-    assert len(merchant_names) == 7
+    assert len(merchant_names) == 8
     assert set(merchant_names) == set(MERCHANT_TOOL_HANDLERS.keys())
 
 
@@ -211,3 +211,19 @@ def test_sales_query_empty():
     from app.tools.merchant import _sales_query
 
     assert _sales_query(f, "day") == {"items": []}
+
+
+def test_create_product_draft_returns_dict(monkeypatch):
+    class FakeDraft:
+        def model_dump(self):
+            return {"name": "保温杯", "price": 89, "stock": 100}
+
+    monkeypatch.setattr(
+        "app.tools.merchant.generate_product_draft",
+        lambda description, category_id, category_name=None: FakeDraft(),
+    )
+    from app.tools.merchant import _create_product_draft
+
+    assert _create_product_draft(None, "500ml 保温杯", 3) == {
+        "name": "保温杯", "price": 89, "stock": 100,
+    }

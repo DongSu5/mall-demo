@@ -1,4 +1,5 @@
 from app.backend import BackendError, unwrap
+from app.llm import generate_product_draft
 from app.tools.catalog import _list_categories
 
 
@@ -91,6 +92,10 @@ def _sales_query(client, group_by, status=None):
     raise ValueError(f"不支持的聚合维度: {group_by}")
 
 
+def _create_product_draft(client, description, category_id, category_name=None):
+    return generate_product_draft(description, category_id, category_name).model_dump()
+
+
 TOOL_SCHEMAS = [
     {
         "type": "function",
@@ -178,6 +183,22 @@ TOOL_SCHEMAS = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "create_product_draft",
+            "description": "卖家想根据描述生成商品上架草稿（标题/卖点/价格/库存/SKU，不落库）时调用。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "description": {"type": "string", "description": "商品描述"},
+                    "category_id": {"type": "integer", "description": "商品分类ID"},
+                    "category_name": {"type": "string", "description": "分类名称，可选"},
+                },
+                "required": ["description", "category_id"],
+            },
+        },
+    },
 ]
 
 
@@ -189,4 +210,5 @@ HANDLERS = {
     "get_order_detail": _get_order_detail,
     "get_store_stats": _get_store_stats,
     "sales_query": _sales_query,
+    "create_product_draft": _create_product_draft,
 }
