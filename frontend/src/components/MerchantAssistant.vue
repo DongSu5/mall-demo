@@ -8,6 +8,10 @@
             <span class="head-text">商家助手</span>
           </div>
           <div class="head-actions">
+            <button class="new-session" title="历史会话" :aria-label="'历史会话'" @click="openSessions">
+              <el-icon><Clock /></el-icon>
+              <span>历史</span>
+            </button>
             <button class="new-session" title="开启新会话" :aria-label="'开启新会话'" @click="newSession">
               <el-icon><Plus /></el-icon>
               <span>新会话</span>
@@ -19,27 +23,46 @@
         </header>
 
         <div ref="listEl" class="messages">
-          <div v-if="messages.length === 0" class="welcome">
-            <div class="welcome-avatar"><el-icon><MagicStick /></el-icon></div>
-            <p class="welcome-title">你好，我是商家助手</p>
-            <p class="welcome-sub">帮你上架商品、查订单、看经营数据</p>
-            <div class="chips">
-              <button v-for="q in quickQuestions" :key="q" class="chip" @click="send(q)">
-                {{ q }}
+          <div v-if="showHistory" class="history-panel">
+            <div class="history-head">
+              <span class="history-head-title">历史会话</span>
+              <button class="history-back" @click="closeHistory">返回</button>
+            </div>
+            <div v-if="sessions.length === 0" class="history-empty">暂无历史会话</div>
+            <div v-for="s in sessions" :key="s.session_id" class="history-item">
+              <button class="history-main" @click="selectSession(s.session_id)">
+                <span class="history-title">{{ s.title || '新会话' }}</span>
+                <span class="history-meta">{{ s.message_count }} 条 · {{ formatTime(s.updated_at) }}</span>
+              </button>
+              <button class="history-delete" :aria-label="'删除会话'" @click="confirmRemove(s)">
+                <el-icon><Delete /></el-icon>
               </button>
             </div>
           </div>
 
-          <div v-for="(m, i) in messages" :key="i" class="msg" :class="m.role">
-            <div v-if="m.role === 'assistant'" class="avatar ai">
-              <el-icon><MagicStick /></el-icon>
+          <template v-else>
+            <div v-if="messages.length === 0" class="welcome">
+              <div class="welcome-avatar"><el-icon><MagicStick /></el-icon></div>
+              <p class="welcome-title">你好，我是商家助手</p>
+              <p class="welcome-sub">帮你上架商品、查订单、看经营数据</p>
+              <div class="chips">
+                <button v-for="q in quickQuestions" :key="q" class="chip" @click="send(q)">
+                  {{ q }}
+                </button>
+              </div>
             </div>
-            <div class="bubble" :class="{ typing: m.thinking }">
-              <span v-if="m.thinking" class="typing-dots"><i></i><i></i><i></i></span>
-              <span v-else class="md" v-html="renderMarkdown(m.content)"></span>
+
+            <div v-for="(m, i) in messages" :key="i" class="msg" :class="m.role">
+              <div v-if="m.role === 'assistant'" class="avatar ai">
+                <el-icon><MagicStick /></el-icon>
+              </div>
+              <div class="bubble" :class="{ typing: m.thinking }">
+                <span v-if="m.thinking" class="typing-dots"><i></i><i></i><i></i></span>
+                <span v-else class="md" v-html="renderMarkdown(m.content)"></span>
+              </div>
+              <div v-if="m.role === 'user'" class="avatar user">{{ initial }}</div>
             </div>
-            <div v-if="m.role === 'user'" class="avatar user">{{ initial }}</div>
-          </div>
+          </template>
         </div>
 
         <footer class="input-bar">
@@ -68,8 +91,9 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { ChatDotRound, Close, MagicStick, Plus, Promotion, Shop } from '@element-plus/icons-vue'
-import { chatMerchant } from '@/api/agent'
+import { ElMessageBox } from 'element-plus'
+import { ChatDotRound, Clock, Close, Delete, MagicStick, Plus, Promotion, Shop } from '@element-plus/icons-vue'
+import { chatMerchant, deleteMerchantSession, getMerchantSessionMessages, listMerchantSessions, type SessionMeta } from '@/api/agent'
 import { useAuthStore } from '@/stores/auth'
 import { useAssistantChat } from '@/composables/useAssistantChat'
 import { renderMarkdown } from '@/utils/markdown'
@@ -79,10 +103,30 @@ const initial = computed(() => (auth.displayName || '我').slice(0, 1).toUpperCa
 
 const quickQuestions = ['帮我上架商品', '本店最近卖得怎么样', '有哪些待发货']
 
-const { open, messages, input, loading, listEl, toggle, newSession, send } = useAssistantChat(
+const { open, messages, input, loading, listEl, sessions, showHistory, toggle, newSession, send, openSessions, closeHistory, selectSession, removeSession } = useAssistantChat(
   `mall-assistant-merchant:${auth.user?.id ?? 'anon'}`,
-  chatMerchant
+  { chat: chatMerchant, listSessions: listMerchantSessions, getMessages: getMerchantSessionMessages, deleteSession: deleteMerchantSession }
 )
+
+function formatTime(ts: string) {
+  if (!ts) return ''
+  const d = new Date(ts)
+  if (Number.isNaN(d.getTime())) return ''
+  const now = new Date()
+  if (d.toDateString() === now.toDateString()) {
+    return d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+  }
+  return `${d.getMonth() + 1}/${d.getDate()} ${d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}`
+}
+
+async function confirmRemove(s: SessionMeta) {
+  try {
+    await ElMessageBox.confirm('删除后不可恢复，确认删除该会话？', '删除会话', { type: 'warning' })
+  } catch {
+    return
+  }
+  await removeSession(s.session_id)
+}
 </script>
 
 <style scoped>
@@ -432,5 +476,101 @@ const { open, messages, input, loading, listEl, toggle, newSession, send } = use
 @media (prefers-reduced-motion: reduce) {
   .fab::before { animation: none; }
   .typing-dots i { animation: none; opacity: 0.5; }
+}
+
+/* ---- 历史会话面板 ---- */
+.history-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+
+.history-head-title {
+  font-family: var(--font-display);
+  font-weight: 700;
+  color: var(--ink);
+  font-size: 15px;
+}
+
+.history-back {
+  border: none;
+  background: transparent;
+  color: var(--brand);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.history-empty {
+  margin: auto 0;
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+  padding: 40px 0;
+}
+
+.history-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.history-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.history-main:hover {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+
+.history-title {
+  color: var(--ink);
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.history-meta {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.history-delete {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.history-delete:hover {
+  background: rgba(224, 74, 74, 0.1);
+  color: #e04a4a;
 }
 </style>
