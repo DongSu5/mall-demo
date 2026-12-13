@@ -69,10 +69,11 @@ CREATE TABLE IF NOT EXISTS agent_session (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
     user_id BIGINT NOT NULL,
     session_id VARCHAR(64) NOT NULL,
+    assistant_type VARCHAR(16) NOT NULL DEFAULT 'buyer',
     role VARCHAR(16) NOT NULL,
     content MEDIUMTEXT NOT NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    KEY idx_user_session (user_id, session_id, id)
+    KEY idx_user_type_session (user_id, assistant_type, session_id, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
 """
 
@@ -113,31 +114,80 @@ class DatabaseSessionStore(SessionStore):
         with self._connect() as conn:
             with conn.cursor() as cur:
                 cur.execute(_TABLE_SQL)
+                # 旧表迁移：已存在但缺 assistant_type 列时补列（不清数据）
+                cur.execute(
+                    "SELECT COUNT(*) FROM information_schema.columns "
+                    "WHERE table_schema=%s AND table_name='agent_session' AND column_name='assistant_type'",
+                    (self._database,),
+                )
+                if cur.fetchone()["COUNT(*)"] == 0:
+                    cur.execute(
+                        "ALTER TABLE agent_session "
+                        "ADD COLUMN assistant_type VARCHAR(16) NOT NULL DEFAULT 'buyer'"
+                    )
         self._table_ready = True
 
-    def create(self, user_id):
+    def create(self, user_id, assistant_type):
         return uuid.uuid4().hex
 
-    def append(self, user_id, session_id, role, content):
+    def append(self, user_id, assistant_type, session_id, role, content):
         self._ensure_table()
         with self._connect() as conn:
             with conn.cursor() as cur:
                 cur.execute(
-                    "INSERT INTO agent_session (user_id, session_id, role, content) "
-                    "VALUES (%s, %s, %s, %s)",
-                    (self._uid(user_id), session_id, role, content),
+                    "INSERT INTO agent_session (user_id, session_id, assistant_type, role, content) "
+                    "VALUES (%s, %s, %s, %s, %s)",
+                    (self._uid(user_id), session_id, assistant_type, role, content),
                 )
 
-    def history(self, user_id, session_id):
+    def history(self, user_id, assistant_type, session_id):
         self._ensure_table()
         with self._connect() as conn:
             with conn.cursor() as cur:
                 cur.execute(
                     "SELECT role, content FROM agent_session "
-                    "WHERE user_id=%s AND session_id=%s ORDER BY id ASC",
-                    (self._uid(user_id), session_id),
+                    "WHERE user_id=%s AND assistant_type=%s AND session_id=%s ORDER BY id ASC",
+                    (self._uid(user_id), assistant_type, session_id),
                 )
                 return [{"role": r["role"], "content": r["content"]} for r in cur.fetchall()]
+
+    def list_sessions(self, user_id, assistant_type):
+        self._ensure_table()
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT s.session_id, "
+                    "       (SELECT t.content FROM agent_session t "
+                    "         WHERE t.user_id=s.user_id AND t.assistant_type=s.assistant_type "
+                    "           AND t.session_id=s.session_id AND t.role='user' "
+                    "         ORDER BY t.id ASC LIMIT 1) AS first_user_content, "
+                    "       COUNT(*) AS message_count, "
+                    "       MAX(s.created_at) AS updated_at "
+                    "FROM agent_session s "
+                    "WHERE s.user_id=%s AND s.assistant_type=%s "
+                    "GROUP BY s.session_id "
+                    "ORDER BY updated_at DESC",
+                    (self._uid(user_id), assistant_type),
+                )
+                return [
+                    {
+                        "session_id": r["session_id"],
+                        "title": (r["first_user_content"] or "")[:30],
+                        "message_count": r["message_count"],
+                        "updated_at": r["updated_at"],
+                    }
+                    for r in cur.fetchall()
+                ]
+
+    def delete_session(self, user_id, assistant_type, session_id):
+        self._ensure_table()
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "DELETE FROM agent_session "
+                    "WHERE user_id=%s AND assistant_type=%s AND session_id=%s",
+                    (self._uid(user_id), assistant_type, session_id),
+                )
 
 
 def create_store() -> SessionStore:
