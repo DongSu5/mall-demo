@@ -91,7 +91,7 @@ def test_tool_schemas_match_handlers():
     assert set(buyer_names) == set(BUYER_TOOL_HANDLERS.keys())
 
     merchant_names = [t["function"]["name"] for t in MERCHANT_TOOL_SCHEMAS]
-    assert len(merchant_names) == 5
+    assert len(merchant_names) == 6
     assert set(merchant_names) == set(MERCHANT_TOOL_HANDLERS.keys())
 
 
@@ -155,3 +155,24 @@ def test_merchant_iter_all_orders_paginates():
     c = PagedClient()
     assert [o["id"] for o in _iter_all_orders(c)] == [1, 2, 3]
     assert [call[1]["current"] for call in c.calls] == [1, 2]
+
+
+def test_get_store_stats_counts():
+    class StatsClient(FakeClient):
+        def get(self, path, params=None):
+            self.calls.append((path, params))
+            if path == "/api/merchant/products" and not params.get("status"):
+                data = {"records": [], "total": 5}
+            elif path == "/api/merchant/products":
+                data = {"records": [], "total": 3}
+            elif params.get("status") == "PENDING_SHIPMENT":
+                data = {"records": [], "total": 2}
+            else:
+                data = {"records": [], "total": 4}
+            return {"code": 200, "data": data}
+
+    from app.tools.merchant import _get_store_stats
+
+    assert _get_store_stats(StatsClient({})) == {
+        "product_total": 5, "on_sale": 3, "pending_shipment": 2, "completed": 4,
+    }

@@ -41,6 +41,20 @@ def _get_order_detail(client, order_id):
     raise BackendError("订单不存在")
 
 
+def _get_store_stats(client):
+    def _count(path, status=None):
+        params = {"status": status, "current": 1, "size": 1}
+        params = {k: v for k, v in params.items() if v is not None}
+        return unwrap(client.get(path, params=params)).get("total", 0)
+
+    return {
+        "product_total": _count("/api/merchant/products"),
+        "on_sale": _count("/api/merchant/products", "ON_SALE"),
+        "pending_shipment": _count("/api/merchant/orders", "PENDING_SHIPMENT"),
+        "completed": _count("/api/merchant/orders", "COMPLETED"),
+    }
+
+
 TOOL_SCHEMAS = [
     {
         "type": "function",
@@ -105,6 +119,14 @@ TOOL_SCHEMAS = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_store_stats",
+            "description": "卖家想查看本店经营概览（商品总数、在售、待发货、已完成）时调用。",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
 ]
 
 
@@ -114,4 +136,5 @@ HANDLERS = {
     "get_product_detail": _get_product_detail,
     "list_orders": _list_orders,
     "get_order_detail": _get_order_detail,
+    "get_store_stats": _get_store_stats,
 }
