@@ -7,6 +7,18 @@ export interface ChatResponse {
   reply: string
 }
 
+export interface SessionMeta {
+  session_id: string
+  title: string
+  message_count: number
+  updated_at: string
+}
+
+export interface HistoryMessage {
+  role: 'user' | 'assistant'
+  content: string
+}
+
 const agentHttp = axios.create({
   baseURL: '/agent',
   timeout: 60000
@@ -48,4 +60,32 @@ export async function chatMerchant(sessionId: string | null, message: string): P
     message
   })
   return data
+}
+
+export async function listSessions(): Promise<SessionMeta[]> {
+  const { data } = await agentHttp.get<SessionMeta[]>('/chat/sessions')
+  return data
+}
+
+export async function listMerchantSessions(): Promise<SessionMeta[]> {
+  const { data } = await agentHttp.get<SessionMeta[]>('/chat/merchant/sessions')
+  return data
+}
+
+export async function getSessionMessages(sessionId: string): Promise<HistoryMessage[]> {
+  const { data } = await agentHttp.get<HistoryMessage[]>(`/chat/sessions/${sessionId}/messages`)
+  return data
+}
+
+export async function getMerchantSessionMessages(sessionId: string): Promise<HistoryMessage[]> {
+  const { data } = await agentHttp.get<HistoryMessage[]>(`/chat/merchant/sessions/${sessionId}/messages`)
+  return data
+}
+
+export async function deleteSession(sessionId: string): Promise<void> {
+  await agentHttp.delete(`/chat/sessions/${sessionId}`)
+}
+
+export async function deleteMerchantSession(sessionId: string): Promise<void> {
+  await agentHttp.delete(`/chat/merchant/sessions/${sessionId}`)
 }

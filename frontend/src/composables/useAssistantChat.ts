@@ -1,6 +1,6 @@
 import { nextTick, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import type { ChatResponse } from '@/api/agent'
+import type { ChatResponse, HistoryMessage, SessionMeta } from '@/api/agent'
 
 export interface ChatMsg {
   role: 'user' | 'assistant'
@@ -8,19 +8,27 @@ export interface ChatMsg {
   thinking?: boolean
 }
 
+/** 助手聊天需要对接的一组后端接口，买家/卖家各自传不同实现。 */
+export interface AssistantBackend {
+  chat: (sessionId: string | null, message: string) => Promise<ChatResponse>
+  listSessions: () => Promise<SessionMeta[]>
+  getMessages: (sessionId: string) => Promise<HistoryMessage[]>
+  deleteSession: (sessionId: string) => Promise<void>
+}
+
 /**
- * 购物/商家助手共用的聊天逻辑：本地持久化会话、开启新会话、发送、逐字打字。
+ * 购物/商家助手共用的聊天逻辑：本地持久化当前会话、发送、逐字打字，
+ * 以及历史会话的列表 / 切换 / 删除。
  */
-export function useAssistantChat(
-  storageKey: string,
-  chatFn: (sessionId: string | null, message: string) => Promise<ChatResponse>
-) {
+export function useAssistantChat(storageKey: string, backend: AssistantBackend) {
   const open = ref(false)
   const messages = ref<ChatMsg[]>([])
   const input = ref('')
   const sessionId = ref<string | null>(null)
   const loading = ref(false)
   const listEl = ref<HTMLElement | null>(null)
+  const sessions = ref<SessionMeta[]>([])
+  const showHistory = ref(false)
 
   function load() {
     try {
@@ -96,7 +104,7 @@ export function useAssistantChat(
 
     let reply: string
     try {
-      const res = await chatFn(sessionId.value, content)
+      const res = await backend.chat(sessionId.value, content)
       sessionId.value = res.session_id
       reply = res.reply
     } catch {
@@ -108,7 +116,52 @@ export function useAssistantChat(
     persist()
   }
 
+  async function openSessions() {
+    try {
+      sessions.value = await backend.listSessions()
+    } catch {
+      ElMessage.error('历史会话加载失败')
+    }
+    showHistory.value = true
+  }
+
+  function closeHistory() {
+    showHistory.value = false
+  }
+
+  async function selectSession(sid: string) {
+    try {
+      const msgs = await backend.getMessages(sid)
+      messages.value = msgs.map((m) => ({ ...m, thinking: false }))
+      sessionId.value = sid
+      showHistory.value = false
+      persist()
+      await scrollToBottom()
+    } catch {
+      ElMessage.error('会话加载失败')
+    }
+  }
+
+  async function removeSession(sid: string) {
+    try {
+      await backend.deleteSession(sid)
+      sessions.value = sessions.value.filter((s) => s.session_id !== sid)
+      if (sessionId.value === sid) {
+        sessionId.value = null
+        messages.value = []
+        persist()
+      }
+    } catch {
+      ElMessage.error('删除失败')
+    }
+  }
+
   load()
 
-  return { open, messages, input, sessionId, loading, listEl, toggle, newSession, send, scrollToBottom }
+  return {
+    open, messages, input, sessionId, loading, listEl,
+    sessions, showHistory,
+    toggle, newSession, send, scrollToBottom,
+    openSessions, closeHistory, selectSession, removeSession
+  }
 }
