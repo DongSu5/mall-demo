@@ -15,6 +15,18 @@ class FakeClient:
         self.calls.append((path, params))
         return {"code": 200, "message": "ok", "data": self.data}
 
+    def post(self, path, json=None):
+        self.calls.append(("POST", path, json))
+        return {"code": 200, "message": "ok", "data": self.data}
+
+    def put(self, path, json=None):
+        self.calls.append(("PUT", path, json))
+        return {"code": 200, "message": "ok", "data": self.data}
+
+    def delete(self, path):
+        self.calls.append(("DELETE", path, None))
+        return {"code": 200, "message": "ok", "data": self.data}
+
 
 def test_search_products_params():
     f = FakeClient({"records": [], "total": 0, "current": 1, "size": 12})
@@ -91,7 +103,7 @@ def test_tool_schemas_match_handlers():
     assert set(buyer_names) == set(BUYER_TOOL_HANDLERS.keys())
 
     merchant_names = [t["function"]["name"] for t in MERCHANT_TOOL_SCHEMAS]
-    assert len(merchant_names) == 8
+    assert len(merchant_names) == 13
     assert set(merchant_names) == set(MERCHANT_TOOL_HANDLERS.keys())
 
 
@@ -227,3 +239,54 @@ def test_create_product_draft_returns_dict(monkeypatch):
     assert _create_product_draft(None, "500ml 保温杯", 3) == {
         "name": "保温杯", "price": 89, "stock": 100,
     }
+
+
+def test_publish_product_builds_body():
+    f = FakeClient({"id": 1, "name": "杯"})
+    from app.tools.merchant import _publish_product
+
+    _publish_product(f, 3, "保温杯", 89, 100, subtitle="s", status="DRAFT")
+    method, path, body = f.calls[0]
+    assert (method, path) == ("POST", "/api/merchant/products")
+    assert body["categoryId"] == 3
+    assert body["name"] == "保温杯"
+    assert body["status"] == "DRAFT"
+    assert body["skus"] == [{"specs": "{}", "price": 89, "stock": 100}]
+
+
+def test_edit_product_puts():
+    f = FakeClient({"id": 1})
+    from app.tools.merchant import _edit_product
+
+    _edit_product(f, 1, 3, "保温杯", 89, 100)
+    method, path, body = f.calls[0]
+    assert (method, path) == ("PUT", "/api/merchant/products/1")
+    assert body["skus"] == [{"specs": "{}", "price": 89, "stock": 100}]
+
+
+def test_delete_product():
+    f = FakeClient(None)
+    from app.tools.merchant import _delete_product
+
+    _delete_product(f, 7)
+    method, path, _ = f.calls[0]
+    assert (method, path) == ("DELETE", "/api/merchant/products/7")
+
+
+def test_set_product_status():
+    f = FakeClient(None)
+    from app.tools.merchant import _set_product_status
+
+    _set_product_status(f, 7, "ON_SALE")
+    method, path, body = f.calls[0]
+    assert (method, path) == ("PUT", "/api/merchant/products/7/status")
+    assert body == {"status": "ON_SALE"}
+
+
+def test_ship_order():
+    f = FakeClient(None)
+    from app.tools.merchant import _ship_order
+
+    _ship_order(f, 9)
+    method, path, _ = f.calls[0]
+    assert (method, path) == ("POST", "/api/merchant/orders/9/ship")

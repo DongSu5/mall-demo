@@ -96,6 +96,47 @@ def _create_product_draft(client, description, category_id, category_name=None):
     return generate_product_draft(description, category_id, category_name).model_dump()
 
 
+def _product_body(category_id, name, price, stock, subtitle=None, detail=None,
+                  main_image=None, specs=None, status="DRAFT"):
+    body = {
+        "categoryId": category_id,
+        "name": name,
+        "status": status,
+        "skus": [{"specs": specs or "{}", "price": price, "stock": stock}],
+    }
+    if subtitle is not None:
+        body["subtitle"] = subtitle
+    if detail is not None:
+        body["detail"] = detail
+    if main_image is not None:
+        body["mainImage"] = main_image
+    return body
+
+
+def _publish_product(client, category_id, name, price, stock, subtitle=None,
+                     detail=None, main_image=None, specs=None, status="DRAFT"):
+    body = _product_body(category_id, name, price, stock, subtitle, detail, main_image, specs, status)
+    return unwrap(client.post("/api/merchant/products", json=body))
+
+
+def _edit_product(client, product_id, category_id, name, price, stock, subtitle=None,
+                  detail=None, main_image=None, specs=None, status="DRAFT"):
+    body = _product_body(category_id, name, price, stock, subtitle, detail, main_image, specs, status)
+    return unwrap(client.put(f"/api/merchant/products/{product_id}", json=body))
+
+
+def _delete_product(client, product_id):
+    return unwrap(client.delete(f"/api/merchant/products/{product_id}"))
+
+
+def _set_product_status(client, product_id, status):
+    return unwrap(client.put(f"/api/merchant/products/{product_id}/status", json={"status": status}))
+
+
+def _ship_order(client, order_id):
+    return unwrap(client.post(f"/api/merchant/orders/{order_id}/ship"))
+
+
 TOOL_SCHEMAS = [
     {
         "type": "function",
@@ -199,6 +240,90 @@ TOOL_SCHEMAS = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "publish_product",
+            "description": "卖家确认草稿后真正上架商品（写操作，须用户确认后调用）。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "category_id": {"type": "integer", "description": "商品分类ID"},
+                    "name": {"type": "string", "description": "商品名称"},
+                    "price": {"type": "number", "description": "售价"},
+                    "stock": {"type": "integer", "description": "库存"},
+                    "subtitle": {"type": "string", "description": "副标题，可选"},
+                    "detail": {"type": "string", "description": "详情，可选"},
+                    "main_image": {"type": "string", "description": "主图URL，可选"},
+                    "specs": {"type": "string", "description": '规格JSON字符串，无规格用 "{}"'},
+                    "status": {"type": "string", "enum": ["DRAFT", "ON_SALE", "OFF_SALE"], "description": "商品状态，默认 DRAFT"},
+                },
+                "required": ["category_id", "name", "price", "stock"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "edit_product",
+            "description": "卖家确认后编辑本店商品（写操作，SKU 整体替换，须用户确认后调用）。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "product_id": {"type": "integer", "description": "商品ID"},
+                    "category_id": {"type": "integer", "description": "商品分类ID"},
+                    "name": {"type": "string", "description": "商品名称"},
+                    "price": {"type": "number", "description": "售价"},
+                    "stock": {"type": "integer", "description": "库存"},
+                    "subtitle": {"type": "string", "description": "副标题，可选"},
+                    "detail": {"type": "string", "description": "详情，可选"},
+                    "main_image": {"type": "string", "description": "主图URL，可选"},
+                    "specs": {"type": "string", "description": '规格JSON字符串，无规格用 "{}"'},
+                    "status": {"type": "string", "enum": ["DRAFT", "ON_SALE", "OFF_SALE"], "description": "商品状态，默认 DRAFT"},
+                },
+                "required": ["product_id", "category_id", "name", "price", "stock"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "delete_product",
+            "description": "卖家确认后删除本店商品（写操作，须用户确认后调用）。",
+            "parameters": {
+                "type": "object",
+                "properties": {"product_id": {"type": "integer", "description": "商品ID"}},
+                "required": ["product_id"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "set_product_status",
+            "description": "卖家确认后上架/下架本店商品（写操作，须用户确认后调用）。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "product_id": {"type": "integer", "description": "商品ID"},
+                    "status": {"type": "string", "enum": ["DRAFT", "ON_SALE", "OFF_SALE"], "description": "目标状态"},
+                },
+                "required": ["product_id", "status"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "ship_order",
+            "description": "卖家确认后发货（写操作，推进订单状态机，须用户确认后调用）。",
+            "parameters": {
+                "type": "object",
+                "properties": {"order_id": {"type": "integer", "description": "订单ID（数字）"}},
+                "required": ["order_id"],
+            },
+        },
+    },
 ]
 
 
@@ -211,4 +336,9 @@ HANDLERS = {
     "get_store_stats": _get_store_stats,
     "sales_query": _sales_query,
     "create_product_draft": _create_product_draft,
+    "publish_product": _publish_product,
+    "edit_product": _edit_product,
+    "delete_product": _delete_product,
+    "set_product_status": _set_product_status,
+    "ship_order": _ship_order,
 }
