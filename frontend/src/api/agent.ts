@@ -41,3 +41,11 @@ export async function chat(sessionId: string | null, message: string): Promise<C
   })
   return data
 }
+
+export async function chatMerchant(sessionId: string | null, message: string): Promise<ChatResponse> {
+  const { data } = await agentHttp.post<ChatResponse>('/chat/merchant', {
+    session_id: sessionId,
+    message
+  })
+  return data
+}
