@@ -8,13 +8,13 @@ from app.config import load_settings
 class SessionStore:
     """会话存储接口：按 userId 隔离。"""
 
-    def create(self, user_id: str) -> str:
+    def create(self, user_id: str, assistant_type: str) -> str:
         raise NotImplementedError
 
-    def append(self, user_id: str, session_id: str, role: str, content: str) -> None:
+    def append(self, user_id: str, assistant_type: str, session_id: str, role: str, content: str) -> None:
         raise NotImplementedError
 
-    def history(self, user_id: str, session_id: str) -> list[dict]:
+    def history(self, user_id: str, assistant_type: str, session_id: str) -> list[dict]:
         raise NotImplementedError
 
 
@@ -22,20 +22,20 @@ class MemorySessionStore(SessionStore):
     """进程内字典存储（测试用）。"""
 
     def __init__(self):
-        self._sessions: dict[str, dict[str, list[dict]]] = {}
+        self._sessions: dict[tuple[str, str], dict[str, list[dict]]] = {}
 
-    def create(self, user_id):
+    def create(self, user_id, assistant_type):
         sid = uuid.uuid4().hex
-        self._sessions.setdefault(user_id, {})[sid] = []
+        self._sessions.setdefault((user_id, assistant_type), {})[sid] = []
         return sid
 
-    def append(self, user_id, session_id, role, content):
-        self._sessions.setdefault(user_id, {}).setdefault(session_id, []).append(
+    def append(self, user_id, assistant_type, session_id, role, content):
+        self._sessions.setdefault((user_id, assistant_type), {}).setdefault(session_id, []).append(
             {"role": role, "content": content}
         )
 
-    def history(self, user_id, session_id):
-        return list(self._sessions.get(user_id, {}).get(session_id, []))
+    def history(self, user_id, assistant_type, session_id):
+        return list(self._sessions.get((user_id, assistant_type), {}).get(session_id, []))
 
 
 _TABLE_SQL = """

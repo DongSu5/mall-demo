@@ -44,27 +44,27 @@ def create_app(store=None) -> FastAPI:
     set_client(BackendClient(settings.java_base_url))
     session_store = store or sessions.store
 
-    def run_chat(req: ChatRequest, token: str, run_fn) -> ChatResponse:
-        """买家/卖家共用的聊天处理逻辑，run_fn 决定跑哪个 Agent。"""
+    def run_chat(req: ChatRequest, token: str, run_fn, assistant_type: str) -> ChatResponse:
+        """买家/卖家共用的聊天处理逻辑，run_fn 决定跑哪个 Agent，assistant_type 区分会话。"""
         user_id = extract_user_id(token)  # 从 JWT 解出 userId，用于会话隔离
-        sid = req.session_id or session_store.create(user_id)  # 无会话则新建
-        session_store.append(user_id, sid, "user", req.message)  # 记录用户消息
-        history = session_store.history(user_id, sid)  # 取出历史给模型
+        sid = req.session_id or session_store.create(user_id, assistant_type)  # 无会话则新建
+        session_store.append(user_id, assistant_type, sid, "user", req.message)  # 记录用户消息
+        history = session_store.history(user_id, assistant_type, sid)  # 取出历史给模型
         set_token(token)  # 写入 contextvar，供工具层透传 JWT 给 Java
         try:
             reply = run_fn(history, settings.model)
         finally:
             set_token(None)  # 清理 contextvar，避免串到别的请求
-        session_store.append(user_id, sid, "assistant", reply)  # 记录模型回复
+        session_store.append(user_id, assistant_type, sid, "assistant", reply)  # 记录模型回复
         return ChatResponse(session_id=sid, reply=reply)
 
     @app.post("/chat", response_model=ChatResponse)
     def chat(req: ChatRequest, token: str = Depends(require_token)):
-        return run_chat(req, token, agent.run_buyer_agent)
+        return run_chat(req, token, agent.run_buyer_agent, "buyer")
 
     @app.post("/chat/merchant", response_model=ChatResponse)
     def chat_merchant(req: ChatRequest, token: str = Depends(require_token)):
-        return run_chat(req, token, agent.run_merchant_agent)
+        return run_chat(req, token, agent.run_merchant_agent, "merchant")
 
     return app
 
