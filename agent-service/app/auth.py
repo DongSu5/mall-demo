@@ -1,3 +1,8 @@
+"""鉴权辅助：token 的 contextvar 存取，以及从 JWT 解出 userId。
+
+contextvar（线程/协程隔离的上下文变量）用来在「一次请求」内传递当前用户 token：
+main.py 在处理请求时 set_token，工具函数里 get_token 取出，转发给 Java。
+"""
 import base64
 import contextvars
 import json

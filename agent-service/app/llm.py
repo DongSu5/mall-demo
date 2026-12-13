@@ -1,3 +1,8 @@
+"""商品草稿生成：卖家说一句「帮我上架 xxx」，由大模型生成结构化商品草稿。
+
+与主循环独立：这里是单独一次 DeepSeek 调用，要求输出 JSON，
+再用 Pydantic 解析成 ProductDraft，不落库（真正上架走 publish_product 工具）。
+"""
 from openai import OpenAI
 from pydantic import BaseModel
 

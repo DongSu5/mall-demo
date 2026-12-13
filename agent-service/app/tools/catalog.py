@@ -1,3 +1,4 @@
+"""买家商品工具：搜索商品、商品详情、分类树。"""
 from app.backend import get_client, unwrap
 
 

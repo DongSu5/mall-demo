@@ -1,3 +1,4 @@
+"""买家购物车工具：查看购物车（按店铺分组）。"""
 from app.backend import unwrap
 
 

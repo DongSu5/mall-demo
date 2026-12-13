@@ -1,3 +1,12 @@
+"""FastAPI 入口：对外暴露买家、卖家两个聊天接口。
+
+一次聊天请求的完整链路（自顶向下）：
+  前端(ShopAssistant / MerchantAssistant)
+    └─ POST /chat 或 /chat/merchant，带 Authorization: Bearer <JWT>
+        1. require_token  校验并取出 JWT
+        2. run_chat       按 userId 读取/写入会话历史（存在 MySQL）
+        3. agent.run_xxx_agent  调用大模型（DeepSeek）+ 工具，得到回复
+"""
 from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel
 
@@ -8,16 +17,17 @@ from app.config import load_settings
 
 
 class ChatRequest(BaseModel):
-    session_id: str | None = None
+    session_id: str | None = None  # 为空则新建会话，否则续接已有会话
     message: str
 
 
 class ChatResponse(BaseModel):
-    session_id: str
+    session_id: str  # 回传会话 id，前端下次携带以保持多轮上下文
     reply: str
 
 
 def require_token(authorization: str | None = Header(default=None)) -> str:
+    """从请求头取出 Bearer token，缺失或格式不对直接 401。"""
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="未登录或登录已过期")
     token = authorization[len("Bearer "):].strip()
@@ -27,22 +37,25 @@ def require_token(authorization: str | None = Header(default=None)) -> str:
 
 
 def create_app(store=None) -> FastAPI:
+    """创建 FastAPI 应用；store 可注入（生产用 MySQL，测试用内存实现）。"""
     app = FastAPI()
     settings = load_settings()
+    # 全局注册后端 HTTP 客户端，工具函数通过 get_client() 取用
     set_client(BackendClient(settings.java_base_url))
     session_store = store or sessions.store
 
     def run_chat(req: ChatRequest, token: str, run_fn) -> ChatResponse:
-        user_id = extract_user_id(token)
-        sid = req.session_id or session_store.create(user_id)
-        session_store.append(user_id, sid, "user", req.message)
-        history = session_store.history(user_id, sid)
-        set_token(token)
+        """买家/卖家共用的聊天处理逻辑，run_fn 决定跑哪个 Agent。"""
+        user_id = extract_user_id(token)  # 从 JWT 解出 userId，用于会话隔离
+        sid = req.session_id or session_store.create(user_id)  # 无会话则新建
+        session_store.append(user_id, sid, "user", req.message)  # 记录用户消息
+        history = session_store.history(user_id, sid)  # 取出历史给模型
+        set_token(token)  # 写入 contextvar，供工具层透传 JWT 给 Java
         try:
             reply = run_fn(history, settings.model)
         finally:
-            set_token(None)
-        session_store.append(user_id, sid, "assistant", reply)
+            set_token(None)  # 清理 contextvar，避免串到别的请求
+        session_store.append(user_id, sid, "assistant", reply)  # 记录模型回复
         return ChatResponse(session_id=sid, reply=reply)
 
     @app.post("/chat", response_model=ChatResponse)

@@ -1,3 +1,8 @@
+"""卖家工具：本店商品/订单只读 + 经营统计 + 商品草稿 + 写操作。
+
+写操作（publish/edit/delete/set_status/ship）只做「执行」不做「确认」——
+确认由 system prompt 约束模型在调用前征得用户同意，实现 human-in-the-loop。
+"""
 from app.backend import BackendError, unwrap
 from app.llm import generate_product_draft
 from app.tools.catalog import _list_categories

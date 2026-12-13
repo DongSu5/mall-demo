@@ -1,3 +1,9 @@
+"""HTTP 客户端：agent 调用 Java 后端 REST 接口的唯一通道。
+
+关键点——JWT 透传：工具函数执行时，从 contextvar 取出当前用户 token，
+附到 Authorization 头转发给 Java。这样 Java 侧的登录鉴权、店铺归属校验、
+订单状态机原样生效，agent 无需重复实现安全逻辑。
+"""
 import httpx
 
 from app.auth import get_token
